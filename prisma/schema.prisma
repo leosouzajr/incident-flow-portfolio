@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model School {
+  id              String           @id @default(cuid())
+  name            String           @unique
+  createdAt       DateTime         @default(now()) @map("created_at")
+  users           User[]
+  occurrences     Occurrence[]
+  occurrenceTypes OccurrenceType[]
+
+  @@map("schools")
+}
+
+model User {
+  id                    String                 @id @default(cuid())
+  email                 String                 @unique
+  password              String
+  schoolId              String?                @map("school_id")
+  school                School?                @relation(fields: [schoolId], references: [id])
+  createdAt             DateTime               @default(now()) @map("created_at")
+  classes               Class[]
+  disciplines           Discipline[]
+  registeredOccurrences Occurrence[]           @relation("RegisteredBy")
+  webAuthnCredentials   WebAuthnCredential[]
+
+  @@map("users")
+}
+
+model WebAuthnCredential {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  credentialId String    @unique @map("credential_id")
+  publicKey    Bytes     @map("public_key")
+  counter      BigInt    @default(0)
+  deviceType   String    @map("device_type")
+  backedUp     Boolean   @default(false) @map("backed_up")
+  transports   String[]
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastUsedAt   DateTime? @map("last_used_at")
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("webauthn_credentials")
+}
+
+model WebAuthnChallenge {
+  id        String   @id @default(cuid())
+  userId    String?  @map("user_id")
+  challenge String   @unique
+  type      String
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("webauthn_challenges")
+}
+
+model Class {
+  id          String       @id @default(cuid())
+  code        String
+  entryYear   Int          @map("entry_year")
+  userId      String       @map("user_id")
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  students    Student[]
+  occurrences Occurrence[]
+  offerings   Offering[]
+
+  @@map("classes")
+}
+
+model Student {
+  id                 String                    @id @default(uuid())
+  name               String
+  registrationNumber String?                   @map("registration_number")
+  classId            String                    @map("class_id")
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  class              Class                     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  occurrences        Occurrence[]
+  grades             StudentGrade[]
+  studentActivities  StudentActivity[]
+  attitudinalGrades  StudentAttitudinalGrade[]
+
+  @@map("students")
+}
+
+model OccurrenceType {
+  id          String       @id @default(cuid())
+  name        String
+  color       String
+  severity    String       @default("MEDIA")
+  schoolId    String?      @map("school_id")
+  school      School?      @relation(fields: [schoolId], references: [id])
+  createdAt   DateTime     @default(now()) @map("created_at")
+  occurrences Occurrence[]
+
+  @@map("occurrence_types")
+}
+
+model Discipline {
+  id        String     @id @default(uuid())
+  name      String
+  userId    String     @map("user_id")
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  offerings Offering[]
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@map("disciplines")
+}
+
+model Offering {
+  id                   String                    @id @default(uuid())
+  disciplineId         String                    @map("discipline_id")
+  classId              String                    @map("class_id")
+  discipline           Discipline                @relation(fields: [disciplineId], references: [id], onDelete: Cascade)
+  class                Class                     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  assessments          Assessment[]
+  activities           Activity[]
+  occurrences          Occurrence[]
+  attitudinalGrades    StudentAttitudinalGrade[]
+  createdAt            DateTime                  @default(now()) @map("created_at")
+
+  @@unique([disciplineId, classId])
+  @@map("offerings")
+}
+
+model Assessment {
+  id         String         @id @default(uuid())
+  offeringId String         @map("offering_id")
+  name       String
+  maxGrade   Float          @default(10) @map("max_grade")
+  weight     Float          @default(1)
+  date       DateTime?
+  offering   Offering       @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+  grades     StudentGrade[]
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  @@map("assessments")
+}
+
+model StudentGrade {
+  id           String     @id @default(uuid())
+  assessmentId String     @map("assessment_id")
+  studentId    String     @map("student_id")
+  grade        Float
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  student      Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@unique([assessmentId, studentId])
+  @@map("student_grades")
+}
+
+model Activity {
+  id                String            @id @default(uuid())
+  offeringId        String            @map("offering_id")
+  name              String
+  dueDate           DateTime?         @map("due_date")
+  offering          Offering          @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+  studentActivities StudentActivity[]
+  createdAt         DateTime          @default(now()) @map("created_at")
+
+  @@map("activities")
+}
+
+model StudentActivity {
+  id         String   @id @default(uuid())
+  activityId String   @map("activity_id")
+  studentId  String   @map("student_id")
+  delivered  Boolean  @default(false)
+  notes      String?
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([activityId, studentId])
+  @@map("student_activities")
+}
+
+model StudentAttitudinalGrade {
+  id            String   @id @default(uuid())
+  offeringId    String   @map("offering_id")
+  studentId     String   @map("student_id")
+  participacao  Boolean  @default(true)
+  comportamento Boolean  @default(true)
+  gradeOverride Float?   @map("grade_override")
+  offering      Offering @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([offeringId, studentId])
+  @@map("student_attitudinal_grades")
+}
+
+model Occurrence {
+  id             String         @id @default(cuid())
+  studentId      String         @map("student_id")
+  classId        String         @map("class_id")
+  typeId         String         @map("type_id")
+  offeringId     String?        @map("offering_id")
+  schoolId       String         @map("school_id")
+  registeredById String         @map("registered_by_id")
+  description    String?
+  date           DateTime
+  createdAt      DateTime       @default(now()) @map("created_at")
+  student        Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  class          Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
+  type           OccurrenceType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  offering       Offering?      @relation(fields: [offeringId], references: [id], onDelete: SetNull)
+  school         School         @relation(fields: [schoolId], references: [id])
+  registeredBy   User           @relation("RegisteredBy", fields: [registeredById], references: [id])
+
+  @@map("occurrences")
+}
